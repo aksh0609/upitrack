@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -142,6 +144,45 @@ void main() {
     await tester.pump();
     expect(find.text('Signed in as me@example.com'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);
+    await tester.runAsync(db.close);
+  });
+
+  testWidgets('Every app open shows UPI Track signing in, then the app',
+      (tester) async {
+    sqfliteFfiInit();
+    final db = (await tester.runAsync(() =>
+        AppDb.open(factory: databaseFactoryFfi, path: inMemoryDatabasePath)))!;
+    final store = MemorySyncStore();
+    final auth = FakeAuth();
+    final keys = MemorySyncKeys();
+    SyncController open() => SyncController(db,
+        auth: auth, keys: keys, storeFor: (_) => store, iterations: 1000);
+    await tester.runAsync(() async {
+      final first = open();
+      await first.start();
+      await first.signIn();
+      await first.setPassphrase('correct horse');
+    });
+
+    // Close and reopen: Google is still answering.
+    auth.holdRestore = Completer();
+    final sync = open();
+    await tester.runAsync(() async {
+      unawaited(sync.start());
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpWidget(MaterialApp(
+        home: SignInGate(sync: sync, child: const Text('the app'))));
+    expect(find.text('Signing you in with Google…'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
+    expect(find.text('the app'), findsNothing);
+
+    await tester.runAsync(() async {
+      auth.holdRestore!.complete();
+      await waitFor(() => sync.state == SyncState.ready && !sync.syncing);
+    });
+    await tester.pump();
+    expect(find.text('the app'), findsOneWidget);
     await tester.runAsync(db.close);
   });
 

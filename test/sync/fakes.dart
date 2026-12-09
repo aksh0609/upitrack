@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +14,9 @@ class FakeAuth implements SyncAuth {
   bool authorized = true;
   bool cancelNext = false;
 
+  /// While set, `restore` waits for it: a slow network at app start.
+  Completer<void>? holdRestore;
+
   @override
   Future<http.Client?> signIn() async {
     if (cancelNext) {
@@ -24,7 +29,10 @@ class FakeAuth implements SyncAuth {
   }
 
   @override
-  Future<http.Client?> restore() async => client();
+  Future<http.Client?> restore() async {
+    await holdRestore?.future;
+    return client();
+  }
 
   @override
   Future<http.Client?> client() async =>

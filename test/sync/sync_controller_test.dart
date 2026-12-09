@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -124,6 +125,34 @@ void main() {
     await c2.signOut();
     expect(c2.state, SyncState.signedOut);
     expect(keys.key, isNull);
+  });
+
+  test('app open waits for Google sign-in, but no longer than signInWait',
+      () async {
+    final auth = FakeAuth();
+    final keys = MemorySyncKeys();
+    final c1 = controller(a, auth, keys);
+    await c1.start();
+    await c1.signIn();
+    await c1.setPassphrase('p');
+
+    // Reopened on a network that never answers: still opens, signed in.
+    auth.holdRestore = Completer();
+    final c2 = SyncController(a,
+        auth: auth,
+        keys: keys,
+        storeFor: (_) => store,
+        iterations: 1000,
+        signInWait: const Duration(milliseconds: 200));
+    unawaited(c2.start());
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(c2.loaded, isFalse, reason: 'still on the Signing in screen');
+    await waitFor(() => c2.loaded);
+    expect(c2.signedIn, isTrue);
+
+    // Google answers late: sync carries on as usual.
+    auth.holdRestore!.complete();
+    await waitFor(() => c2.state == SyncState.ready && !c2.syncing);
   });
 
   test(

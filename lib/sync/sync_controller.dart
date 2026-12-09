@@ -34,6 +34,7 @@ class SyncController extends ChangeNotifier {
     required SyncStore Function(http.Client client) storeFor,
     this.debounce = const Duration(seconds: 5),
     this.iterations = SyncCrypto.iterations,
+    this.signInWait = const Duration(seconds: 8),
   })  : _auth = auth,
         _keys = keys,
         _storeFor = storeFor;
@@ -44,6 +45,10 @@ class SyncController extends ChangeNotifier {
   final SyncStore Function(http.Client) _storeFor;
   final Duration debounce;
   final int iterations;
+
+  /// Longest the app's opening "Signing in" screen waits for Google before
+  /// opening anyway (offline, slow network).
+  final Duration signInWait;
 
   SyncState state = SyncState.signedOut;
   bool syncing = false;
@@ -64,7 +69,9 @@ class SyncController extends ChangeNotifier {
   /// The signed-in Google account's address, when known.
   String? get email => _auth.email;
 
-  /// [start] has read this device's key, so [signedIn] means something.
+  /// [start] has read this device's key and tried Google's sign-in (or
+  /// waited [signInWait] for it), so [signedIn] means something. Until then
+  /// [SignInGate] shows the "Signing in" screen, on every app open.
   bool loaded = false;
 
   /// This device has signed up or in (it holds the key) and hasn't signed
@@ -79,9 +86,11 @@ class SyncController extends ChangeNotifier {
     final ms = int.tryParse(await _db.getMeta('drive_last_ok_ms') ?? '');
     if (ms != null) lastOk = DateTime.fromMillisecondsSinceEpoch(ms);
     _key = await _guard(_keys.read);
+    final restoring = _guard(_auth.restore);
+    await restoring.timeout(signInWait, onTimeout: () => null);
     loaded = true;
     notifyListeners();
-    final client = await _guard(_auth.restore);
+    final client = await restoring;
     if (client == null) return _set(SyncState.signedOut);
     if (_key == null) return _askPassphrase();
     _set(SyncState.ready);
