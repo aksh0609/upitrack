@@ -8,8 +8,9 @@ import 'settings_screen.dart';
 
 /// Required sign-in: shows [WelcomeScreen] in place of [child] until this
 /// device has signed up (chosen a passphrase) or signed in (entered it).
-/// After that the app opens offline too; only Sign out, or a reset on
-/// another device, brings the welcome screen back.
+/// Every app open first shows it signing in with Google on its own; then the
+/// app opens, offline too. Only Sign out, or a reset on another device,
+/// brings back the screen that asks for sign-in.
 class SignInGate extends StatelessWidget {
   const SignInGate({super.key, required this.sync, required this.child});
 
@@ -19,11 +20,8 @@ class SignInGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: sync,
-        builder: (context, _) => !sync.loaded
-            ? const Scaffold()
-            : sync.signedIn
-                ? child
-                : WelcomeScreen(sync: sync),
+        builder: (context, _) =>
+            sync.loaded && sync.signedIn ? child : WelcomeScreen(sync: sync),
       );
 }
 
@@ -37,6 +35,7 @@ class WelcomeScreen extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final (title, line) = switch (sync.state) {
+      _ when !sync.loaded => ('UPI Track', 'Signing you in with Google…'),
       SyncState.needsPassphrase when !sync.metaExists => (
           'Create your account',
           'Signed in as ${sync.email ?? 'your Google account'}. One more step.'
@@ -78,8 +77,11 @@ class WelcomeScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(line, style: text.bodyLarge?.copyWith(color: muted)),
                   const SizedBox(height: 24),
-                  AccountPanel(sync: sync),
-                  if (!kIsWeb) ...[
+                  if (!sync.loaded)
+                    const LinearProgressIndicator()
+                  else
+                    AccountPanel(sync: sync),
+                  if (!kIsWeb && sync.loaded) ...[
                     const SizedBox(height: 16),
                     // A sign-in bug must not also block its fix: the update
                     // card lives behind this screen.
